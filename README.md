@@ -1,177 +1,254 @@
 # bakuwil
 
-Match messy place names, such as birth places, addresses or district names typed by hand, to **your own** administrative / region reference data.
+[![PyPI](https://img.shields.io/pypi/v/bakuwil)](https://pypi.org/project/bakuwil/)
+[![Python](https://img.shields.io/pypi/pyversions/bakuwil)](https://pypi.org/project/bakuwil/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 
-The package grew out of a geocoding workflow for Indonesian civil-registration data, but nothing in it is Indonesia-specific. Bring any reference table (country, state, district, village, health facility …) in any format, plus optional boundary polygons.
+Match **messy place names** (birth places, addresses, district names typed by hand) to **your own administrative or region reference data**, and get every row back with a code, a score and a reason.
 
-Each stage is its own module. Run a single stage, chain stages into a pipeline of your own design, or compare methods side by side. Every stage produces a report and writes outputs wherever you choose, in the formats you choose.
+The package grew out of a geocoding workflow for Indonesian civil-registration data, but nothing in it is Indonesia-specific. You bring any reference table, in any format, plus optional boundary polygons. The table can list countries, states, districts, villages, health facilities or anything else with a name and a code.
 
-| Stage | Class | What it does |
-|---|---|---|
-| Normalise | `Normalizer` | Upper-casing, accent folding, punctuation, **whole-word** stopwords (`KAB.`, `KOTA` …), abbreviations, legacy spellings |
-| Reference | `Reference` | Your region list from any file. Several name columns (e.g. BPS + Kemendagri names) act as aliases |
-| Deterministic | `ExactMatcher` | Equality of normalised names, ambiguity detection |
-| Probabilistic | `FuzzyMatcher` | 16 string scorers (WRatio, token-set, Jaro-Winkler, Levenshtein, …) |
-| | `TfidfMatcher` | Character n-gram TF-IDF cosine |
-| | `PhoneticMatcher` | Soundex / Metaphone / NYSIIS / built-in Indonesian-Malay key |
-| | `EnsembleMatcher` | Weighted combination of the above |
-| | `FellegiSunterMatcher` | Multi-field probabilistic record linkage, m/u estimated with EM |
-| | `EmbeddingMatcher` | Semantic similarity with sentence embeddings |
-| Geocoding | `GeocodeMatcher` | Nominatim / Photon / Google / geopy / any function → point → **your** polygons → reference code |
-| LLM | `LLMMatcher` | An LLM picks from a shortlist of your reference candidates (it never invents codes) |
-| Orchestration | `Pipeline`, `compare` | Cascades, side-by-side method comparison with precision/recall |
-| Reports & output | `StepReport`, `PipelineReport`, `OutputConfig` | HTML / Markdown / JSON / Excel reports; csv, xlsx, parquet, feather, json, gpkg … |
-| Public data | `BPSKodeRelasi` | BPS ↔ Kemendagri code bridging from `sig.bps.go.id/kode-relasi` |
+<img src="https://raw.githubusercontent.com/arirismansyah/bakuwil/main/docs/images/report.png" alt="bakuwil pipeline report: funnel per matching step, match rate and status" width="100%">
 
-## Installation
+## ✨ Features
+
+* **Every stage is a module**: normalise → exact → fuzzy / probabilistic → geocode → LLM. Run one stage on its own, or chain them into a pipeline of your own design.
+* **Pick your probabilistic method**: 16 string scorers, TF-IDF, phonetic (with an Indonesian/Malay key for old spellings like *Soerabaja*), ensembles, **Fellegi–Sunter** record linkage with EM, and embeddings.
+* **Compare methods** on a labelled sample: precision, recall, F1 and agreement per method.
+* **Geocoding with your own boundaries**: Nominatim, Photon, **Google**, any geopy geocoder or your own function. Points are overlaid on *your* polygons (shp, gpkg, geojson, parquet …), and a SQLite cache makes runs resumable.
+* **LLM-assisted matching with any model**: Claude, OpenAI, Gemini, Azure, Ollama, vLLM, OpenRouter, Groq, LiteLLM … The model picks only from candidates in your reference, so it never invents codes.
+* **Careful by default**: ties between different regions are flagged `ambiguous` instead of guessed, and `Kab. Bogor` vs `Kota Bogor` is settled by the `KAB`/`KOTA` marker.
+* **Reports for every step**: HTML, Markdown, JSON or Excel, with a funnel, score distribution, most frequent unmatched values and weighted coverage.
+* **Output where and how you want**: csv, xlsx, parquet, feather, json, gpkg …, with per-step matched/unmatched files.
+* **Public BPS ↔ Kemendagri code bridging** for Indonesia, straight from `sig.bps.go.id`.
+* **Config file + CLI**: `bakuwil run pipeline.yaml`.
+
+---
+
+## 🛠️ Requirements
+
+* **Python 3.10** or newer
+* Optional, per feature: `geopandas` (geocoding/overlay), `openpyxl` (Excel), `scikit-learn` (TF-IDF), an LLM provider, a Google Maps API key. See the extras below.
+
+## 🚀 Installation
 
 ```bash
-pip install bakuwil                 # core: exact, fuzzy, phonetic, ensemble, Fellegi-Sunter, reports
-pip install "bakuwil[geo]"          # geocoding + polygon overlay (geopandas)
-pip install "bakuwil[excel,tfidf]"  # Excel I/O, TF-IDF matcher
-pip install "bakuwil[llm]"          # LLM matcher (Claude via the anthropic SDK)
-pip install "bakuwil[all]"          # everything except sentence-transformers
+pip install bakuwil
 ```
 
-Python ≥ 3.10.
+| Extra | Adds | Install |
+|---|---|---|
+| *(core)* | exact, fuzzy, phonetic, ensemble, Fellegi–Sunter, reports, BPS client, OpenAI-compatible LLMs | `pip install bakuwil` |
+| `geo` | geocoding + polygon overlay | `pip install "bakuwil[geo]"` |
+| `excel` | read/write `.xlsx` | `pip install "bakuwil[excel]"` |
+| `tfidf` | TF-IDF matcher | `pip install "bakuwil[tfidf]"` |
+| `phonetic` | Metaphone / NYSIIS / MRA | `pip install "bakuwil[phonetic]"` |
+| `claude` | Claude via the `anthropic` SDK | `pip install "bakuwil[claude]"` |
+| `litellm` | any LiteLLM provider (Bedrock, Vertex, …) | `pip install "bakuwil[litellm]"` |
+| `embedding` | sentence-transformers | `pip install "bakuwil[embedding]"` |
+| `all` | everything except `embedding` and `litellm` | `pip install "bakuwil[all]"` |
 
-## Quick start
+---
+
+## ⚡ Quick start
 
 ```python
-import bakuwil as rm
+import bakuwil as bw
 
-ref = rm.Reference(
-    "regions.parquet",              # csv, xlsx, parquet, shp, gpkg, … or a DataFrame
+ref = bw.Reference(
+    "regions.parquet",              # csv, xlsx, parquet, shp, gpkg … or a DataFrame
     name_col="region_name",
     code_col="region_code",
     alias_cols=["alt_name"],        # extra names for the same region
-    normalizer="id_admin",          # preset, dict, or rm.Normalizer(...)
+    normalizer="id_admin",          # preset, dict, or bw.Normalizer(...)
 )
-data = rm.read_table("places.xlsx")  # all columns read as text, so leading zeros survive
+data = bw.read_table("places.xlsx")  # all columns read as text: leading zeros survive
 
 pipe = (
-    rm.Pipeline(reference=ref, column="place_of_birth", weight_col="count",
+    bw.Pipeline(reference=ref, column="place_of_birth", weight_col="count",
                 output={"dir": "output/", "formats": ["parquet", "xlsx"],
                         "reports": ["html", "md", "json", "xlsx"]})
-    .add(rm.ExactMatcher())
-    .add(rm.FuzzyMatcher("token_set_ratio", threshold=92))
-    .add(rm.PhoneticMatcher(threshold=90))
+    .add(bw.ExactMatcher())
+    .add(bw.FuzzyMatcher("token_set_ratio", threshold=92))
+    .add(bw.PhoneticMatcher(threshold=90))
 )
 res = pipe.run(data)
 
-res.data          # every input row + match_code, match_name, match_score, match_status, match_step, …
-res.unmatched     # what is left for manual review
-res.report.funnel()
+res.data             # every input row + match_code, match_name, match_score, match_status, match_step …
+res.unmatched        # what is left for manual review
+res.report.funnel()  # matched per step, cumulative rate, time
 ```
 
-Output layout:
+Each step only receives the rows the previous steps couldn't match. The output folder looks like this:
 
 ```
 output/
-├── result.parquet / result.xlsx               all rows, in input order, input index kept
+├── result.parquet / result.xlsx          all rows, input order and index kept
 ├── result_unmatched.parquet / .xlsx
-├── report.html / report.md / report.json / report.xlsx
+├── report.html / .md / .json / .xlsx
 └── steps/01_exact_matched.parquet, 01_exact_unmatched.parquet, 02_fuzzy_…
 ```
 
-### Each stage on its own
+---
 
-Every matcher has the same call: `matcher.match(data, column, reference) -> StepResult`.
+## 🧩 Building blocks
+
+| Stage | Class | What it does |
+|---|---|---|
+| Normalise | `Normalizer` | Case and accent folding, punctuation, **whole-word** stopwords (`KAB.`, `KOTA` …), abbreviations, legacy spellings |
+| Reference | `Reference` | Your region list from any file. Several name columns (e.g. BPS + Kemendagri names) act as aliases |
+| Deterministic | `ExactMatcher` | Equality of normalised names, with ambiguity detection |
+| Probabilistic | `FuzzyMatcher`, `TfidfMatcher`, `PhoneticMatcher`, `EnsembleMatcher`, `FellegiSunterMatcher`, `EmbeddingMatcher` | See [choosing a method](#-choosing-a-method) |
+| Geocoding | `GeocodeMatcher` | Text → coordinates → **your** polygon → reference code |
+| LLM | `LLMMatcher` | A model picks from a shortlist of your reference candidates |
+| Orchestration | `Pipeline`, `compare` | Cascades; side-by-side method comparison |
+| Output | `OutputConfig`, `StepReport`, `PipelineReport` | Where files go, which formats, which reports |
+| Public data | `BPSKodeRelasi` | BPS ↔ Kemendagri code bridging |
+
+Every matcher works the same way: `matcher.match(data, column, reference) -> StepResult`.
 
 ```python
-step = rm.FuzzyMatcher("jaro_winkler", threshold=90, top_k=5).match(df, "kecamatan", ref)
+step = bw.FuzzyMatcher("jaro_winkler", threshold=90, top_k=5).match(df, "kecamatan", ref)
 step.matched, step.unmatched, step.match_rate
 step.report.to_html("fuzzy_report.html")
 step.save("out/fuzzy", formats=["csv", "parquet"], reports=["html", "json"])
 
 # continue by hand with the rows that are left (original columns only)
-nxt = rm.PhoneticMatcher().match(step.remaining, "kecamatan", ref)
+nxt = bw.PhoneticMatcher().match(step.remaining, "kecamatan", ref)
 ```
 
-### Result columns
+<details>
+<summary>Columns added to your data</summary>
 
-| column | meaning |
+| Column | Meaning |
 |---|---|
-| `match_code`, `match_name` | matched reference region (null when not matched) |
+| `match_code`, `match_name` | Matched reference region (null when not matched) |
 | `match_score` | 0–100: similarity, or posterior probability × 100 (Fellegi–Sunter), or confidence × 100 (LLM) |
 | `match_status` | `matched`, `below_threshold`, `ambiguous`, `no_candidate`, `empty`, `error` |
-| `match_method`, `match_step` | algorithm and step that produced the match |
-| `match_query` | normalised text that was matched |
-| `match_note` | ties, geocoder hit used, LLM reason, … |
-| `match_candidates` | ranked shortlist (with `top_k=`) |
-| reference columns | the matched region's attributes (`ref_cols=`, `ref_prefix=`) |
+| `match_method`, `match_step` | Algorithm and step that produced the match |
+| `match_query` | The normalised text that was matched |
+| `match_note` | Ties, marker used, geocoder hit, LLM reason … |
+| `match_candidates` | Ranked shortlist (with `top_k=`) |
+| `geo_*` | Coordinates, address and polygon code (geocode step) |
+| reference columns | Attributes of the matched region (`ref_cols=`, `ref_prefix=`) |
 
-Rows where several *different* regions tie for the best score are flagged `ambiguous` instead of being matched by chance. Choose `tie_break="shortest_code"` or `"first"` to force a pick.
+</details>
 
-Administrative words removed during normalisation still settle ties. `Kab. Bogor` and `Kota Bogor` both normalise to `BOGOR`, but the query's `KAB`/`KOTA` marker picks the right region. A bare `Bogor` stays ambiguous, and a query made only of such words (`"Kota"`) counts as `empty`. Markers are defined per preset (`Normalizer(markers={...})`).
+---
 
-## Choosing a method
+## 🔎 Choosing a method
 
-`compare()` runs several methods on the same rows. If you have a sample with known codes, it reports precision, recall and F1, plus how often each pair of methods agrees:
+| Method | Good for | Typical threshold |
+|---|---|---|
+| `ExactMatcher()` | Clean official names | 100 |
+| `FuzzyMatcher("wratio")` | General messy free text | 88–92 |
+| `FuzzyMatcher("token_set_ratio")` | Extra or missing words, word order | 90–95 |
+| `FuzzyMatcher("jaro_winkler")` | Short names, typos near the end | 90–94 |
+| `FuzzyMatcher("partial_ratio")` | The name is embedded in longer text (`RSUD KAB BOGOR`) | 92–95 |
+| `TfidfMatcher()` | Glued or split words (`KOTABANDUNG`), long noisy strings | 75–85 |
+| `PhoneticMatcher()` | Spelling variants, old spellings (`TJIREBON` → `CIREBON`) | 88–95 |
+| `EnsembleMatcher([...])` | A balanced mix of the above | ~85 |
+| `FellegiSunterMatcher({...})` | Several fields (village + district + regency), repeated names | ~90 (probability × 100) |
+| `EmbeddingMatcher()` | Different *wording*: translations, descriptive names | ~85 |
+
+All 16 string scorers are listed by `bw.available_scorers()`. The [methods guide](https://github.com/arirismansyah/bakuwil/blob/main/docs/methods.md) explains each method and suggests cascades.
+
+Not sure which one fits your data? Measure it on a sample with known codes:
 
 ```python
-cmp = rm.compare(sample, "place", ref, [
-    rm.ExactMatcher(),
-    rm.FuzzyMatcher("wratio", threshold=90),
-    rm.FuzzyMatcher("token_set_ratio", threshold=92, name="tokenset"),
-    rm.TfidfMatcher(threshold=80),
-    rm.PhoneticMatcher(threshold=88),
+cmp = bw.compare(sample, "place", ref, [
+    bw.ExactMatcher(),
+    bw.FuzzyMatcher("wratio", threshold=90),
+    bw.FuzzyMatcher("token_set_ratio", threshold=92, name="tokenset"),
+    bw.TfidfMatcher(threshold=80),
+    bw.PhoneticMatcher(threshold=88),
 ], truth_col="true_code")
+
 cmp.summary      # match rate, precision, recall, f1, time per method
 cmp.agreement    # method × method agreement
 ```
 
-See [docs/methods.md](docs/methods.md) for what each method is good at, and for typical thresholds.
+### 🏘️ Repeated names
 
-### Repeated names: blocking and multi-field linkage
-
-Village and district names repeat a lot. Narrow the search with information you already have:
+Village and district names repeat a lot. Narrow the search with what you already know:
 
 ```python
-# 1) blocking: only compare within the known parent (code or name)
-rm.FuzzyMatcher(block_on={"kab_code": "kode_kab"}, block_normalize=False)
+# Blocking: only compare within the known parent (code or name)
+bw.FuzzyMatcher(block_on={"kab_code": "kode_kab"}, block_normalize=False)
 
-# 2) hierarchical: match the regency first, then block the district search on it
-kab = rm.FuzzyMatcher().match(df, "kabupaten", ref_kab)
+# Hierarchical: match the regency first, then block the district search on it
+kab = bw.FuzzyMatcher().match(df, "kabupaten", ref_kab)
 df["kab_code"] = kab.data["match_code"]
-kec = rm.FuzzyMatcher(block_on={"kab_code": "kode_kab"}, block_normalize=False).match(df, "kecamatan", ref_kec)
+kec = bw.FuzzyMatcher(block_on={"kab_code": "kode_kab"}, block_normalize=False).match(df, "kecamatan", ref_kec)
 
-# 3) Fellegi-Sunter: weigh several fields together; m/u learned from the data (EM)
-fs = rm.FellegiSunterMatcher({"kabupaten": "nama_kab", "provinsi": "nama_prov"}, threshold=90)
+# Fellegi-Sunter: weigh several fields together; m/u probabilities learned with EM
+fs = bw.FellegiSunterMatcher({"kabupaten": "nama_kab", "provinsi": "nama_prov"}, threshold=90)
 res = fs.match(df, "kecamatan", ref_kec)
 fs.match_weights()   # fitted m, u and log2(m/u) per field and agreement level
 ```
 
-## Geocoding with your own boundaries
+Words removed during normalisation still settle ties. `Kab. Bogor` and `Kota Bogor` both normalise to `BOGOR`, but the `KAB`/`KOTA` marker in the query picks the right region. A bare `Bogor` stays `ambiguous`, and a query made only of such words (`"Kota"`) counts as `empty`.
+
+---
+
+## 🌍 Geocoding with your own boundaries
 
 ```python
-from bakuwil.geocode import GeocodeMatcher, NominatimGeocoder, PhotonGeocoder
+from bakuwil.geocode import GeocodeMatcher, NominatimGeocoder
 
 geo = GeocodeMatcher(
     NominatimGeocoder(user_agent="my-project/1.0 (me@example.org)", country_codes="id"),
-    boundaries="villages.gpkg",            # shp, zip, gpkg, geojson, (geo)parquet, csv with WKT …
+    boundaries="villages.gpkg",           # shp, zip, gpkg, geojson, (geo)parquet, csv with WKT …
     boundary_code_col="village_code",
-    code_transform=7,                      # village polygons → 7-digit district codes in the reference
+    code_transform=7,                     # village polygon code → 7-digit district code in the reference
     query_template="{village}, {district}, {regency}, Indonesia",
-    snap_distance=500,                     # metres; rescue points just off the coast/border
-    cache="cache/geocode.sqlite",          # resumable; repeated queries are free
+    snap_distance=500,                    # metres: rescue points just off the coast or a border
+    cache="cache/geocode.sqlite",         # resumable; repeated queries are free
 )
 pipe.add(geo, name="geocode")
 ```
 
-The matcher walks through the provider's hits until one falls inside a polygon that maps to your reference (and to the block, if `block_on` is set). The coordinates, address and polygon code are kept in `geo_*` columns.
+The matcher tries the provider's hits in order until one falls inside a polygon that maps to your reference, and to the block if `block_on` is set. Coordinates, address and polygon code are kept in the `geo_*` columns.
 
-Usage policies: the public Nominatim server allows **at most 1 request per second** and requires an identifying `user_agent`. `bakuwil` enforces that limit when it sees the public URL. Self-host Nominatim or Photon for large jobs (`url=`), or use `GoogleGeocoder(api_key=…)`, `GeopyGeocoder(any_geopy_geocoder)` or `CallableGeocoder(fn)`.
+| Provider | Class | Key | Default pace |
+|---|---|---|---|
+| OpenStreetMap Nominatim | `NominatimGeocoder(user_agent=...)` | none, but a `user_agent` naming your app is required | 1 req/s on the public server (enforced) |
+| Photon (Komoot) | `PhotonGeocoder()` | none | 2 req/s |
+| Google Maps | `GoogleGeocoder()` | `GOOGLE_MAPS_API_KEY` or `api_key=` | 4 parallel requests |
+| Any geopy geocoder | `GeopyGeocoder(geopy_obj)` | per service | 1 req/s |
+| Your own function | `CallableGeocoder(fn)` | – | – |
 
-## LLM-assisted matching
-
-For the hard remainder: a fuzzy matcher builds a shortlist from your reference, and the model picks one candidate or answers "none". Decisions are validated against the shortlist and cached.
+<details>
+<summary>Using Google</summary>
 
 ```python
-from bakuwil.llm import LLMMatcher, ClaudeLLM
+from bakuwil.geocode import GoogleGeocoder
+
+google = GoogleGeocoder(components="country:ID", region="id", language="id")  # key from GOOGLE_MAPS_API_KEY
+geo = GeocodeMatcher(google, boundaries="villages.gpkg", boundary_code_col="village_code",
+                     cache="cache/google.sqlite")
+```
+
+* The key must have the **Geocoding API** enabled. Requests are billed by Google.
+* `OVER_QUERY_LIMIT` is retried with backoff. A rejected key (`REQUEST_DENIED`) stops the run at once instead of failing every row.
+* Cached Google results are re-fetched after **30 days**, in line with Google Maps Platform terms on temporary caching. Check the terms that apply to you, and set `cache_max_age_days=` if needed.
+* The key is never written to the cache or to reports.
+
+</details>
+
+> For big jobs, self-host Nominatim or Photon (`url=`) rather than loading the public servers.
+
+---
+
+## 🤖 LLM-assisted matching (any model)
+
+For the hard remainder: a fuzzy matcher builds a shortlist from your reference, and the model picks one candidate or answers "none". Answers are validated against the shortlist and cached.
+
+```python
+from bakuwil.llm import LLMMatcher
 
 llm = LLMMatcher(
-    ClaudeLLM(model="claude-opus-5-5", effort="low"),
+    "openai:<model>",                           # or any provider below
     n_candidates=8,
     context_cols=["full_address"],              # extra record context shown to the model
     ref_context_cols=["nama_kab", "nama_prov"], # parent regions shown with each candidate
@@ -182,14 +259,33 @@ llm = LLMMatcher(
 pipe.add(llm, name="llm")
 ```
 
-- **Credentials:** `ClaudeLLM` uses the official `anthropic` SDK. Sign in once with `ant auth login`, or set `ANTHROPIC_API_KEY`.
-- **Refusal fallback:** server-side refusal fallback is on by default (`fallbacks="default"`); turn it off with `fallbacks=None`.
-- **Cost:** a run costs roughly one request per `batch_size` unresolved names, and token usage is recorded in the step report. Run the cheaper steps first so only the leftovers reach the LLM.
-- **Other models:** pass any function as the backend: `LLMMatcher(lambda system, user, schema: call_my_model(...))`.
+| You write | Talks to | Key (environment variable) |
+|---|---|---|
+| `"claude:claude-opus-5-5"` | Anthropic Claude (official SDK, needs `[claude]`) | `ANTHROPIC_API_KEY` or `ant auth login` |
+| `"openai:<model>"` | OpenAI | `OPENAI_API_KEY` |
+| `"gemini:<model>"` | Google Gemini | `GEMINI_API_KEY` |
+| `"azure:<deployment>"` + `llm_kwargs={"base_url": ...}` | Azure OpenAI | `AZURE_OPENAI_API_KEY` |
+| `"ollama:<model>"`, `"lmstudio:…"`, `"vllm:…"`, `"llamacpp:…"` | Local servers | – |
+| `"openrouter:…"`, `"groq:…"`, `"together:…"`, `"deepseek:…"`, `"mistral:…"` | Hosted APIs | `<PROVIDER>_API_KEY` |
+| `"openai_compatible"` + `model=`, `base_url=` | Any other OpenAI-compatible server | `api_key=` / `api_key_env=` |
+| `"litellm:<model>"` | Anything LiteLLM supports (Bedrock, Vertex …) | per LiteLLM |
+| a function `fn(system, user, schema)` | Your own code | – |
 
-## Public BPS ↔ Kemendagri code bridging (Indonesia)
+<details>
+<summary>How it handles different models</summary>
 
-Fetches the public table at <https://sig.bps.go.id/kode-relasi>. No account or cookies are needed.
+* **JSON output**: it asks for a strict JSON schema first. If the server doesn't support that, it falls back to JSON mode and then to plain prompting, and remembers what works.
+* **Messy replies**: answers wrapped in ```` ``` ````, surrounded by prose or containing `<think>` blocks are still read. A malformed answer gets one corrective retry.
+* **Usage tracking**: token counts and request numbers are recorded in the step report (`res.step("llm").extra["llm_usage"]`).
+* **Cost control**: run the cheaper steps first, so only the leftovers reach the model. Lower `batch_size` if replies get truncated.
+
+</details>
+
+---
+
+## 🇮🇩 BPS ↔ Kemendagri code bridging
+
+Fetches the public table at [sig.bps.go.id/kode-relasi](https://sig.bps.go.id/kode-relasi). No account or cookies are needed.
 
 ```python
 from bakuwil import BPSKodeRelasi
@@ -197,7 +293,7 @@ from bakuwil import BPSKodeRelasi
 bps = BPSKodeRelasi(periode_bps="2025_1", periode_dagri="2025")
 bps.periods()                          # available period pairs
 bps.regencies("11")                    # one level under a parent
-df = bps.fetch("desa", parents="32")   # every village of Jawa Barat, wide format with parent columns
+df = bps.fetch("desa", parents="32")   # every village of Jawa Barat, with parent columns
 ref = bps.to_reference("kec")          # Reference keyed on the BPS code, Kemendagri names as aliases
 ```
 
@@ -206,13 +302,15 @@ bakuwil bps periods
 bakuwil bps fetch --level kec --periode-bps 2025_1 --periode-dagri 2025 -o kec.parquet -o kec.xlsx
 ```
 
-- **Code repair:** Kemendagri codes come back dotted (`11.09.07.2008`). The service sometimes drops a trailing zero (`11.1` instead of `11.10`), which is repaired, and `kode_*_dagri_flat` has the undotted form.
-- **Caching:** responses are cached under `~/.cache/bakuwil/bps`, so re-runs are offline.
-- **Request load:** a nationwide village fetch is about 7,300 requests, so keep the default rate limit.
+* Kemendagri codes come back dotted (`11.09.07.2008`). The service sometimes drops a trailing zero (`11.1` for `11.10`); this is repaired. `kode_*_dagri_flat` has the undotted form.
+* Responses are cached in `~/.cache/bakuwil/bps`, so re-runs work offline.
+* A nationwide village fetch is about 7,300 requests: please keep the default rate limit.
 
-Boundary polygons are **not** bundled. Use your own (shp, gpkg, geojson, parquet, …).
+> Boundary polygons are **not** bundled. Use your own (shp, gpkg, geojson, parquet …).
 
-## Config files and CLI
+---
+
+## ⚙️ Config file & CLI
 
 ```bash
 bakuwil init my_pipeline.yaml       # example config with every option
@@ -220,14 +318,23 @@ bakuwil run my_pipeline.yaml        # --input / --output override the config
 bakuwil convert data.sql data.parquet
 ```
 
+<details>
+<summary>Example <code>pipeline.yaml</code></summary>
+
 ```yaml
 input: {path: data/places.xlsx}
 column: place_of_birth
+weight_col: count
+
 reference:
   path: data/regions.parquet
   name_col: region_name
   code_col: region_code
   normalizer: {preset: [id_admin, id_legacy_spelling]}
+# or, for Indonesia:
+# reference:
+#   bps: {level: kab, periode_bps: "2025_1", periode_dagri: "2025"}
+
 steps:
   - {type: exact}
   - {type: fuzzy, scorer: token_set_ratio, threshold: 92}
@@ -237,24 +344,69 @@ steps:
       - {type: fuzzy, scorer: jaro_winkler, weight: 0.4}
       - {type: tfidf, weight: 0.3}
       - {type: phonetic, weight: 0.3}
+  - type: llm
+    llm: {backend: "ollama:qwen2.5:7b"}
+    cache: cache/llm.sqlite
+
 output: {dir: output/, formats: [parquet, csv], reports: [html, json]}
 ```
 
-Several references can be defined under `references:` and selected per step with `reference: <name>`.
+Several references can be defined under `references:` and picked per step with `reference: <name>`.
 
-## Normalisation
+</details>
+
+---
+
+## 🔤 Normalisation
 
 ```python
-rm.Normalizer.presets()   # ['basic', 'en_admin', 'id_admin', 'id_legacy_spelling', 'none']
-n = rm.Normalizer.preset("id_admin", "id_legacy_spelling",
+bw.Normalizer.presets()   # ['basic', 'en_admin', 'id_admin', 'id_legacy_spelling', 'none']
+
+n = bw.Normalizer.preset("id_admin", "id_legacy_spelling",
                          extra_stopwords=["GAMPONG", "NAGARI"],
                          extra_replacements=[(r"\bSEI\b", "SUNGAI", "re")])
-n("Kab. Kotawaringin Barat")   # 'KOTAWARINGIN BARAT'  (stopwords are whole words only)
+n("Kab. Kotawaringin Barat")   # 'KOTAWARINGIN BARAT'  (stopwords are removed as whole words only)
 n("Soerabaja")                 # 'SURABAJA'
 n("Sei Tamaluku")              # 'SUNGAI TAMALUKU'
+n.markers_of("Kab. Bogor")     # 'KAB'
 ```
 
-## Development
+---
+
+## ❓ FAQ
+
+**Does it only work for Indonesia?**
+No. Use any reference table and the `basic` or `en_admin` preset, or define your own stopwords, abbreviations and markers. The Indonesian presets and the BPS client are extras.
+
+**Why is a row `ambiguous` instead of matched?**
+Several *different* regions scored the same (e.g. a village name that exists in many districts). Add `block_on=` or more fields (Fellegi–Sunter), or force a pick with `tie_break="shortest_code"` / `"first"`.
+
+**How do I choose thresholds?**
+Run `bw.compare(..., truth_col=...)` on a few hundred rows with known codes. Then read the score distribution in each step report.
+
+**Can I stop a long geocoding or LLM run and continue later?**
+Yes. Give the step a `cache=` path; finished queries are reused on the next run.
+
+**Is my data sent anywhere?**
+Only by the steps you add: geocoding sends query text to the geocoder you chose, and the LLM step sends unresolved names, their context columns and candidates to your model. Everything else runs locally.
+
+---
+
+## 📦 Dependencies
+
+* [`pandas`](https://pandas.pydata.org/), [`numpy`](https://numpy.org/), [`pyarrow`](https://arrow.apache.org/): data handling and parquet
+* [`rapidfuzz`](https://github.com/rapidfuzz/RapidFuzz): fast string similarity
+* `requests`, `tqdm`, `pydantic`: HTTP, progress bars, validation
+* Optional: `geopandas` / `shapely` / `pyogrio`, `openpyxl`, `scikit-learn`, `jellyfish`, `anthropic`, `litellm`, `sentence-transformers`, `pyyaml`
+
+## 🤝 Credits
+
+* **[BPS SIG kode-relasi](https://sig.bps.go.id/kode-relasi)**: public BPS ↔ Kemendagri region code bridging
+* **[OpenStreetMap](https://www.openstreetmap.org/copyright)** contributors via [Nominatim](https://nominatim.org/) and [Photon](https://photon.komoot.io/)
+* **[RapidFuzz](https://github.com/rapidfuzz/RapidFuzz)** and **[GeoPandas](https://geopandas.org/)**
+* Fellegi, I. P. & Sunter, A. B. (1969). *A Theory for Record Linkage.* JASA 64(328).
+
+## 🛠️ Development
 
 ```bash
 python -m venv .venv && .venv/bin/pip install -e ".[all,dev]"
@@ -262,6 +414,10 @@ python -m venv .venv && .venv/bin/pip install -e ".[all,dev]"
 .venv/bin/pytest -m network     # + live BPS API
 ```
 
-## License
+## 📝 Changelog
 
-MIT
+See [CHANGELOG.md](https://github.com/arirismansyah/bakuwil/blob/main/CHANGELOG.md).
+
+## 📄 License
+
+This project is licensed under the **MIT License**. See [LICENSE](https://github.com/arirismansyah/bakuwil/blob/main/LICENSE).

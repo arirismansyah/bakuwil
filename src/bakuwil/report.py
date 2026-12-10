@@ -368,9 +368,25 @@ def _table(df: pd.DataFrame, bar_col: str | None = None, bar_max: float | None =
         tds = "".join(f"<td class='{'n' if isinstance(v, (int, float, np.number)) else ''}'>{_num(v)}</td>" for v in r.values)
         if bar_col:
             w = max(0.0, float(r[bar_col]) / mx * 100) if mx else 0
-            tds += f"<td style='width:30%'><div class='bar{' g' if green else ''}' style='width:{w:.1f}%'></div></td>"
+            bar = f"<div class='bar{' g' if green else ''}' style='width:{w:.1f}%'></div>" if w > 0 else ""
+            tds += f"<td style='width:30%'>{bar}</td>"
         rows.append(f"<tr>{tds}</tr>")
     return f"<table><thead><tr>{head}</tr></thead><tbody>{''.join(rows)}</tbody></table>"
+
+
+def _meta_html(meta: dict) -> str:
+    bits = []
+    if meta.get("pipeline"):
+        bits.append(f"Pipeline <code>{_e(meta['pipeline'])}</code>")
+    if meta.get("steps"):
+        bits.append("Steps " + " → ".join(f"<code>{_e(x)}</code>" for x in meta["steps"]))
+    if meta.get("default_column"):
+        bits.append(f"Column <code>{_e(meta['default_column'])}</code>")
+    if meta.get("reference"):
+        bits.append(f"Reference <code>{_e(meta['reference'])}</code>")
+    rest = {k: v for k, v in meta.items() if k not in ("pipeline", "steps", "default_column", "reference")}
+    bits += [f"{_e(k)} <code>{_e(v)}</code>" for k, v in rest.items()]
+    return " · ".join(bits)
 
 
 def _step_html(s: StepReport) -> str:
@@ -417,7 +433,7 @@ def _html_body(steps: list[StepReport], pipe: PipelineReport | None) -> str:
                   "<h2>Final status</h2>",
                   _table(pd.DataFrame(list(pipe.final_status_counts.items()), columns=["status", "rows"]), "rows")]
         if pipe.meta:
-            parts.append(f"<p class='muted'>{_e(json.dumps(pipe.meta, default=str))}</p>")
+            parts.append(f"<p class='muted'>{_meta_html(pipe.meta)}</p>")
         parts.append("<h2>Steps</h2>")
     parts += [_step_html(s) for s in steps]
     return "".join(parts)
