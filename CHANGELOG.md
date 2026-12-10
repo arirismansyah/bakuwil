@@ -1,10 +1,15 @@
 # Changelog
 
-## 0.1.0 (unreleased)
+## 0.1.1 (2026-12-10)
+
+- README restyled: badges, report screenshot, provider tables, FAQ; links now absolute so they work on PyPI.
+- HTML report: pipeline info shown as readable text instead of raw JSON; empty score bins no longer draw a bar.
+
+## 0.1.0 (2026-12-10)
 
 First release.
 
-- `Normalizer` with presets, KAB/KOTA-style markers that resolve ties, (`basic`, `id_admin`, `id_legacy_spelling`, `en_admin`), whole-word stopwords,
+- `Normalizer` with presets (`basic`, `id_admin`, `id_legacy_spelling`, `en_admin`), KAB/KOTA-style markers that resolve ties, whole-word stopwords,
   abbreviations, regex/substring replacements.
 - `Reference` from any table/boundary file with alias name columns.
 - Matchers: `ExactMatcher`, `FuzzyMatcher` (16 RapidFuzz scorers), `TfidfMatcher`, `PhoneticMatcher`,

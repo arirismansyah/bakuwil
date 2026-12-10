@@ -13,7 +13,7 @@ Building blocks (each usable on its own or inside a :class:`Pipeline`):
 * :class:`~bakuwil.sources.BPSKodeRelasi` -- public BPS<->Kemendagri code bridging
 """
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 
 from .io import read_boundaries, read_sql_inserts, read_table, write_table
 from .matchers import (
