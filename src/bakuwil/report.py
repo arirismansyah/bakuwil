@@ -319,6 +319,8 @@ def _step_md(s: StepReport, level: int) -> list[str]:
     lines += ["", "**Status**", "", _df_md(pd.DataFrame(list(s.status_counts.items()), columns=["status", "rows"]))]
     if s.score_distribution:
         lines += ["", "**Score distribution**", "", _df_md(pd.DataFrame(s.score_distribution))]
+    for title, tbl in _extra_tables(s.extra):
+        lines += ["", f"**{title}**", "", _df_md(tbl)]
     if s.top_unmatched:
         lines += ["", "**Most frequent unmatched values**", "", _df_md(pd.DataFrame(s.top_unmatched))]
     return lines
@@ -374,6 +376,19 @@ def _table(df: pd.DataFrame, bar_col: str | None = None, bar_max: float | None =
     return f"<table><thead><tr>{head}</tr></thead><tbody>{''.join(rows)}</tbody></table>"
 
 
+def _extra_tables(extra: dict) -> list[tuple[str, pd.DataFrame]]:
+    """Render ``{"validation": {"geo_check": {"consistent": 9, ...}}}``-style extras as tables."""
+    out = []
+    for key, val in (extra or {}).items():
+        if not isinstance(val, dict) or not val:
+            continue
+        if all(isinstance(v, dict) and v and all(isinstance(x, (int, float)) for x in v.values()) for v in val.values()):
+            for sub, counts in val.items():
+                out.append((f"{key.replace('_', ' ').capitalize()}: {sub}",
+                            pd.DataFrame(list(counts.items()), columns=["value", "rows"])))
+    return out
+
+
 def _meta_html(meta: dict) -> str:
     bits = []
     if meta.get("pipeline"):
@@ -412,6 +427,8 @@ def _step_html(s: StepReport) -> str:
     else:
         parts.append("<div></div>")
     parts.append("</div>")
+    for title, tbl in _extra_tables(s.extra):
+        parts.append(f"<b>{_e(title)}</b>{_table(tbl, tbl.columns[-1])}")
     if s.top_unmatched:
         top = pd.DataFrame(s.top_unmatched)
         parts.append(f"<b>Most frequent unmatched values</b>{_table(top, 'weight' if 'weight' in top else 'rows')}")

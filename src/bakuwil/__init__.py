@@ -7,13 +7,14 @@ Building blocks (each usable on its own or inside a :class:`Pipeline`):
 * Matchers -- :class:`ExactMatcher`, :class:`FuzzyMatcher`, :class:`TfidfMatcher`,
   :class:`PhoneticMatcher`, :class:`EnsembleMatcher`, :class:`FellegiSunterMatcher`,
   :class:`EmbeddingMatcher`, :class:`~bakuwil.geocode.GeocodeMatcher`,
+  :class:`~bakuwil.geocode.PointMatcher`, :class:`~bakuwil.geocode.ReverseGeocodeMatcher`,
   :class:`~bakuwil.llm.LLMMatcher`
 * :class:`Pipeline` / :func:`compare` -- cascade or compare methods, with reports
 * :class:`OutputConfig` -- where and in which formats to write results and reports
 * :class:`~bakuwil.sources.BPSKodeRelasi` -- public BPS<->Kemendagri code bridging
 """
 
-__version__ = "0.1.1"
+__version__ = "0.2.0"
 
 from .io import read_boundaries, read_sql_inserts, read_table, write_table
 from .matchers import (
@@ -38,7 +39,8 @@ from .result import Cols, Status, StepResult
 
 def __getattr__(name: str):  # lazy access to optional-dependency modules
     if name in ("GeocodeMatcher", "NominatimGeocoder", "PhotonGeocoder", "GoogleGeocoder", "CallableGeocoder",
-                "GeopyGeocoder", "GeocodeCache", "points_in_polygons"):
+                "GeopyGeocoder", "GeocodeCache", "points_in_polygons", "PointMatcher",
+                "ReverseGeocodeMatcher", "parse_coords"):
         from . import geocode
 
         return getattr(geocode, name)
@@ -59,6 +61,6 @@ __all__ = [
     "compare", "Comparison", "StepReport", "PipelineReport", "StepResult", "Cols", "Status",
     "BaseMatcher", "ScoringMatcher", "ExactMatcher", "FuzzyMatcher", "TfidfMatcher", "PhoneticMatcher",
     "EnsembleMatcher", "FellegiSunterMatcher", "EmbeddingMatcher", "available_scorers",
-    "GeocodeMatcher", "NominatimGeocoder", "PhotonGeocoder", "GoogleGeocoder", "CallableGeocoder",
+    "GeocodeMatcher", "PointMatcher", "ReverseGeocodeMatcher", "NominatimGeocoder", "PhotonGeocoder", "GoogleGeocoder", "CallableGeocoder",
     "LLMMatcher", "ClaudeLLM", "CallableLLM", "BPSKodeRelasi",
 ]

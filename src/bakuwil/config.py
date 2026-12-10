@@ -82,6 +82,19 @@ def build_matcher(spec: dict[str, Any], cfg: dict | None = None) -> tuple[Any, d
         if spec.get("cache"):
             spec["cache"] = _path(cfg, spec["cache"])
         return GeocodeMatcher(geocoder, **spec), overrides
+    if typ in ("point", "reverse_geocode", "reverse"):
+        from .geocode import PointMatcher, ReverseGeocodeMatcher, make_geocoder
+
+        if spec.get("cache"):
+            spec["cache"] = _path(cfg, spec["cache"])
+        if typ == "point":
+            spec["boundaries"] = _path(cfg, spec["boundaries"])
+            return PointMatcher(**spec), overrides
+        g = dict(spec.pop("geocoder"))
+        geocoder = make_geocoder(g.pop("provider"), **g)
+        if "matcher" in spec:
+            spec["matcher"] = build_matcher(spec["matcher"], cfg)[0]
+        return ReverseGeocodeMatcher(geocoder, **spec), overrides
     if typ == "llm":
         from .llm import LLMMatcher
 
@@ -93,7 +106,7 @@ def build_matcher(spec: dict[str, Any], cfg: dict | None = None) -> tuple[Any, d
         backend = llm_cfg.pop("backend", None) or llm_cfg.pop("provider", None)
         return LLMMatcher(llm=backend, llm_kwargs=llm_cfg, **spec), overrides
     if typ not in MATCHERS:
-        raise ValueError(f"Unknown step type {typ!r}. Available: {sorted(MATCHERS) + ['geocode', 'llm']}")
+        raise ValueError(f"Unknown step type {typ!r}. Available: {sorted(MATCHERS) + ['geocode', 'point', 'reverse_geocode', 'llm']}")
     return MATCHERS[typ](**spec), overrides
 
 
@@ -181,6 +194,18 @@ steps:
   #   boundaries: data/boundaries.gpkg
   #   boundary_code_col: region_code
   #   cache: cache/geocode.sqlite
+  # - type: point                 # coordinates -> your polygons (offline)
+  #   lat_col: latitude
+  #   lon_col: longitude
+  #   boundaries: data/boundaries.gpkg
+  #   boundary_code_col: region_code
+  #   validate: {declared_code: region_code}
+  # - type: reverse_geocode       # coordinates -> provider address -> match
+  #   lat_col: latitude
+  #   lon_col: longitude
+  #   geocoder: {provider: nominatim, user_agent: "my-project/1.0 (me@example.org)"}
+  #   fields: [county, city]
+  #   cache: cache/reverse.sqlite
   # - type: llm                   # any model: claude:..., openai:..., gemini:..., ollama:..., litellm:...
   #   llm: {backend: "claude:claude-opus-5-5", effort: low}
   #   # llm: {backend: "ollama:qwen2.5:7b"}                      # local, no key

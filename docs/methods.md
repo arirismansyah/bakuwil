@@ -64,6 +64,13 @@ Use it when the text describes a place that is not itself in the reference: a ho
 - **Blocking as a check:** `block_on` turns the geocoder into a check. A point that falls outside the record's known regency is rejected.
 - **Geocoder quality:** quality depends on the geocoder and on how specific the query is. Use `query_template` to add context (district, regency, country).
 
+## Reverse geocoding (`PointMatcher`, `ReverseGeocodeMatcher`)
+
+For records that already carry coordinates.
+
+- **`PointMatcher`:** point-in-polygon against your boundaries. It is exact (score 100, or `snap_score` for snapped points), offline and fast. With `validate=` it turns into a data-quality check: it compares the code or name the record declares with the region its coordinates fall in.
+- **`ReverseGeocodeMatcher`:** use it when you have no polygons. Quality depends on the provider's address data and on choosing the right `fields`. Pair it with a parent block (`block_on={"rev_city": ...}`) so a district name that exists in many regencies is not guessed.
+
 ## LLM (`LLMMatcher`)
 
 Best for the long tail: facility names, local or colloquial names, heavy abbreviations, mixed languages.
@@ -77,4 +84,5 @@ Best for the long tail: facility names, local or colloquial names, heavy abbrevi
 
 - **Clean admin names (government lists):** exact → fuzzy `token_set_ratio` 92 → phonetic 90.
 - **Free text with parents available:** exact (blocked) → Fellegi–Sunter on name + parents → fuzzy (blocked) → LLM.
+- **Records with GPS:** `PointMatcher` with `validate=` first, then text matching for rows without usable coordinates.
 - **Free text, no parents (birth places, addresses):** exact on regency → fuzzy on regency → geocode with template → LLM. Match the finest level (village) only with blocking or context. Nationwide village-name matching without context produces false positives.

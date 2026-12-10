@@ -16,6 +16,7 @@ The package grew out of a geocoding workflow for Indonesian civil-registration d
 * **Pick your probabilistic method**: 16 string scorers, TF-IDF, phonetic (with an Indonesian/Malay key for old spellings like *Soerabaja*), ensembles, **Fellegi–Sunter** record linkage with EM, and embeddings.
 * **Compare methods** on a labelled sample: precision, recall, F1 and agreement per method.
 * **Geocoding with your own boundaries**: Nominatim, Photon, **Google**, any geopy geocoder or your own function. Points are overlaid on *your* polygons (shp, gpkg, geojson, parquet …), and a SQLite cache makes runs resumable.
+* **Reverse geocoding**: coordinates → region with your polygons (offline), including a check of declared codes against GPS. Or coordinates → address from a provider → matched to your reference.
 * **LLM-assisted matching with any model**: Claude, OpenAI, Gemini, Azure, Ollama, vLLM, OpenRouter, Groq, LiteLLM … The model picks only from candidates in your reference, so it never invents codes.
 * **Careful by default**: ties between different regions are flagged `ambiguous` instead of guessed, and `Kab. Bogor` vs `Kota Bogor` is settled by the `KAB`/`KOTA` marker.
 * **Reports for every step**: HTML, Markdown, JSON or Excel, with a funnel, score distribution, most frequent unmatched values and weighted coverage.
@@ -100,6 +101,7 @@ output/
 | Deterministic | `ExactMatcher` | Equality of normalised names, with ambiguity detection |
 | Probabilistic | `FuzzyMatcher`, `TfidfMatcher`, `PhoneticMatcher`, `EnsembleMatcher`, `FellegiSunterMatcher`, `EmbeddingMatcher` | See [choosing a method](#-choosing-a-method) |
 | Geocoding | `GeocodeMatcher` | Text → coordinates → **your** polygon → reference code |
+| Reverse geocoding | `PointMatcher`, `ReverseGeocodeMatcher` | Coordinates → your polygon (offline), or coordinates → provider address → reference |
 | LLM | `LLMMatcher` | A model picks from a shortlist of your reference candidates |
 | Orchestration | `Pipeline`, `compare` | Cascades; side-by-side method comparison |
 | Output | `OutputConfig`, `StepReport`, `PipelineReport` | Where files go, which formats, which reports |
@@ -237,6 +239,57 @@ geo = GeocodeMatcher(google, boundaries="villages.gpkg", boundary_code_col="vill
 </details>
 
 > For big jobs, self-host Nominatim or Photon (`url=`) rather than loading the public servers.
+
+---
+
+## 📍 Reverse geocoding (coordinates → region)
+
+Use this when your records already have coordinates (survey GPS, facility locations …).
+
+### Offline, with your own polygons: `PointMatcher`
+
+```python
+from bakuwil.geocode import PointMatcher
+
+pt = PointMatcher(
+    boundaries="villages.gpkg", boundary_code_col="village_code",
+    lat_col="latitude", lon_col="longitude",      # or coords_col="gps" holding "-6.59, 106.79"
+    code_transform=7,                             # village polygon → district code in the reference
+    snap_distance=200,                            # metres: points just off the coast or a border
+    validate={"declared_kab": "kode_kab"},        # check what the record declares against its location
+)
+res = pt.match(df, None, ref_kec)
+res.data[["latitude", "longitude", "match_code", "geo_check"]]
+res.extra["validation"]   # {'geo_check': {'consistent': 9120, 'inconsistent': 312, 'not_located': 41, ...}}
+```
+
+* No API calls: it runs as a fast spatial join, and the coordinates never leave your machine.
+* Messy coordinates are cleaned first: comma decimals (`-6,59`), swapped lat/lon (noted as `lat/lon swapped`), `(0, 0)` placeholders and unreadable values (`empty` / `error`, with the reason in `match_note`).
+* `geo_check` is one of `consistent`, `inconsistent`, `no_declared` or `not_located`. With several `validate` pairs you get one `geo_check_<column>` per pair. The counts appear in the step report.
+
+### Online, via a provider: `ReverseGeocodeMatcher`
+
+Use this when you don't have polygons, or need the address itself. The provider returns an address, and that text is matched to your reference with any matcher.
+
+```python
+from bakuwil.geocode import ReverseGeocodeMatcher, NominatimGeocoder
+
+rev = ReverseGeocodeMatcher(
+    NominatimGeocoder(user_agent="my-project/1.0 (me@example.org)"),
+    lat_col="latitude", lon_col="longitude",
+    fields=["city_district", "suburb"],           # address parts to match, first non-empty wins
+    matcher=bw.FuzzyMatcher("token_set_ratio", threshold=90,
+                            block_on={"rev_city": "nama_kab"}),  # check the parent too
+    cache="cache/reverse.sqlite",
+)
+res = rev.match(df, None, ref_kec)   # adds rev_text, rev_<component> columns and geo_address
+```
+
+* `fields` can be `None` (the full address), a list of component keys tried in order, or a template like `"{county}, {state}"`.
+* Every address component becomes a `rev_<key>` column, so the inner matcher can block on it.
+* Providers: `NominatimGeocoder` (`reverse_zoom=`), `PhotonGeocoder`, `GoogleGeocoder` (`result_type="administrative_area_level_2"`), `GeopyGeocoder`, `CallableGeocoder(reverse_fn=...)`.
+
+> Component names differ between providers and countries. In Jakarta, Nominatim puts the district (*kecamatan*) in `suburb` while Photon calls it `district`, and Photon's `state` can be coarse (`"Jawa"`). Run a small sample first and look at the `rev_*` columns before picking `fields` and blocks.
 
 ---
 
@@ -383,6 +436,9 @@ Several *different* regions scored the same (e.g. a village name that exists in 
 
 **How do I choose thresholds?**
 Run `bw.compare(..., truth_col=...)` on a few hundred rows with known codes. Then read the score distribution in each step report.
+
+**My data already has GPS coordinates. Can I check them against the declared region?**
+Yes. Use `PointMatcher(..., validate={"declared_code": "region_code"})` and read the `geo_check` column. It runs fully offline against your own polygons.
 
 **Can I stop a long geocoding or LLM run and continue later?**
 Yes. Give the step a `cache=` path; finished queries are reused on the next run.

@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.2.0 (2026-12-10)
+
+### Added
+- **Reverse geocoding.**
+  - `PointMatcher`: assigns coordinates to *your* boundary polygons and then to reference regions,
+    offline. With `validate=` it checks declared codes or names against the location (`geo_check`:
+    consistent / inconsistent / no_declared / not_located).
+  - `ReverseGeocodeMatcher`: gets the address at each point from a provider, then matches the full
+    address, chosen components or a template with any matcher (which can block on `rev_*` components).
+  - `reverse()` / `reverse_many()` on every geocoder: Nominatim `/reverse`, Photon `/reverse`,
+    Google `latlng=` (with `result_type=`), geopy, and `CallableGeocoder(reverse_fn=...)`.
+    Results are cached per rounded point.
+  - `parse_coords()`: accepts comma decimals, a combined `"lat, lon"` column and unicode minus signs.
+    Detects swapped lat/lon, `(0, 0)` placeholders and invalid values.
+- Config step types `point` and `reverse_geocode`.
+- Reports render small summary tables from step extras (e.g. validation counts).
+
+### Fixed
+- Geocoders now send a `bakuwil/<version>` User-Agent by default (`user_agent=` to override).
+  Photon rejected the default `python-requests` agent with HTTP 403, so `PhotonGeocoder` failed
+  on the public server.
+
 ## 0.1.1 (2026-12-10)
 
 - README restyled: badges, report screenshot, provider tables, FAQ; links now absolute so they work on PyPI.

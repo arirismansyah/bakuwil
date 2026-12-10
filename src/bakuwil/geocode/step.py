@@ -14,6 +14,7 @@ from ..normalize import Normalizer
 from ..reference import NAMECOL, ROW, Reference
 from ..result import Status
 from ..matchers.base import BaseMatcher, UniqueOutput
+from ._common import code_mapper, coerce_code_transform
 from .cache import GeocodeCache
 from .overlay import points_in_polygons
 from .providers import BaseGeocoder, make_geocoder
@@ -68,13 +69,7 @@ class GeocodeMatcher(BaseMatcher):
         self._boundaries = None
         self.boundary_code_col = boundary_code_col
         self.reference_code_col = reference_code_col
-        if isinstance(code_transform, int):
-            n = code_transform
-            self.code_transform = lambda c, n=n: str(c)[:n]
-            self._code_transform_desc = f"prefix[{n}]"
-        else:
-            self.code_transform = code_transform
-            self._code_transform_desc = getattr(code_transform, "__name__", None) if code_transform else None
+        self.code_transform, self._code_transform_desc = coerce_code_transform(code_transform)
         self.query_template = query_template
         self.suffix = suffix
         self.try_all_hits = try_all_hits
@@ -138,23 +133,7 @@ class GeocodeMatcher(BaseMatcher):
             pts[self.boundary_code_col] = None
             pts["overlay"] = None
 
-        # polygon code -> reference row -> position in this reference slice (prefer main name)
-        ref_col = self.reference_code_col or reference.code_col
-        ref_codes = reference.data[ref_col].astype(str).values
-        code_to_row: dict[str, int] = {}
-        for i, c in enumerate(ref_codes):
-            code_to_row.setdefault(c, i)
-        slice_pos: dict[int, int] = {}
-        for pos, row, nc in zip(ref_table.index.values, ref_table[ROW].values, ref_table[NAMECOL].values):
-            if row not in slice_pos or nc == reference.name_col:
-                slice_pos[int(row)] = int(pos)
-
-        def to_pos(code):
-            if code is None or (isinstance(code, float) and np.isnan(code)):
-                return None
-            c = self.code_transform(code) if self.code_transform else code
-            row = code_to_row.get(str(c))
-            return None if row is None else slice_pos.get(row)
+        to_pos = code_mapper(reference, ref_table, self.reference_code_col, self.code_transform)
 
         pts["pos"] = [to_pos(c) for c in pts[self.boundary_code_col]] if len(pts) else []
 
