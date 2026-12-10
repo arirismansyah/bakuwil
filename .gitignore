@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+dist/
+build/
+*.egg-info/
+.pytest_cache/
+.DS_Store
+.ipynb_checkpoints/
+# local data, caches and outputs
+*.sqlite
+bakuwil_output/
+output/
+cache/
+.env

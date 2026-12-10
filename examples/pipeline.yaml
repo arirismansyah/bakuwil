@@ -1,0 +1,45 @@
+# bakuwil pipeline config
+name: birthplace-matching
+input:
+  path: data/places.xlsx          # csv, xlsx, parquet, json, sql dump ...
+column: place_of_birth            # default column for every step
+weight_col: count                 # optional: numeric weights for coverage stats
+
+reference:                        # your own region list (any country)
+  path: data/regions.parquet
+  name_col: region_name
+  code_col: region_code
+  alias_cols: [alt_name]
+  normalizer: {preset: [id_admin, id_legacy_spelling]}
+# or, for Indonesia, the public BPS-Kemendagri bridging table:
+# reference:
+#   bps: {level: kab, periode_bps: "2025_1", periode_dagri: "2025"}
+
+steps:
+  - type: exact
+    tie_break: flag
+  - type: fuzzy
+    scorer: token_set_ratio
+    threshold: 92
+  - type: ensemble
+    threshold: 85
+    members:
+      - {type: fuzzy, scorer: jaro_winkler, weight: 0.4}
+      - {type: tfidf, weight: 0.3}
+      - {type: phonetic, algorithm: skeleton_id, weight: 0.3}
+  # - type: geocode
+  #   geocoder: {provider: nominatim, user_agent: "my-project/1.0 (me@example.org)", country_codes: id}
+  #   boundaries: data/boundaries.gpkg
+  #   boundary_code_col: region_code
+  #   cache: cache/geocode.sqlite
+  # - type: llm
+  #   llm: {model: claude-opus-5-5, effort: low}
+  #   ref_context_cols: [parent_name]
+  #   cache: cache/llm.sqlite
+
+output:
+  dir: output/
+  formats: [parquet, csv]         # csv tsv xlsx parquet feather json jsonl pickle
+  reports: [html, json, md, xlsx]
+  save_steps: true
+  timestamp: false

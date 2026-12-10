@@ -1,0 +1,76 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "bakuwil"
+dynamic = ["version"]
+description = "Match messy place / administrative-area names to your own reference data: deterministic, fuzzy, probabilistic (Fellegi-Sunter), geocoding + polygon overlay and LLM-assisted matching, as composable steps with reports."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Ari Rismansyah" }]
+keywords = [
+    "geocoding", "record-linkage", "fuzzy-matching", "entity-resolution",
+    "administrative-boundaries", "gazetteer", "fellegi-sunter", "bps", "wilayah",
+]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: GIS",
+    "Topic :: Scientific/Engineering :: Information Analysis",
+]
+dependencies = [
+    "pandas>=2.0",
+    "numpy>=1.24",
+    "rapidfuzz>=3.0",
+    "requests>=2.28",
+    "tqdm>=4.60",
+    "pyarrow>=14",
+    "pydantic>=2",
+]
+
+[project.optional-dependencies]
+geo = ["geopandas>=0.14", "shapely>=2.0", "pyogrio>=0.7"]
+excel = ["openpyxl>=3.1"]
+tfidf = ["scikit-learn>=1.3"]
+phonetic = ["jellyfish>=1.0"]
+embedding = ["sentence-transformers>=2.2"]
+claude = ["anthropic>=0.70"]
+llm = ["anthropic>=0.70"]
+litellm = ["litellm>=1.40"]
+yaml = ["pyyaml>=6"]
+all = ["bakuwil[geo,excel,tfidf,phonetic,claude,yaml]"]
+dev = ["pytest>=7", "build", "twine>=6.1"]
+
+[project.scripts]
+bakuwil = "bakuwil.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/arirismansyah/bakuwil"
+Documentation = "https://github.com/arirismansyah/bakuwil#readme"
+Issues = "https://github.com/arirismansyah/bakuwil/issues"
+Changelog = "https://github.com/arirismansyah/bakuwil/blob/main/CHANGELOG.md"
+
+[tool.hatch.version]
+path = "src/bakuwil/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/bakuwil"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src/bakuwil", "tests", "docs", "examples", "README.md", "CHANGELOG.md", "LICENSE"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["network: hits a live external service (deselect with -m 'not network')"]
+addopts = "-m 'not network'"
